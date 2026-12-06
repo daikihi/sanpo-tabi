@@ -4,6 +4,7 @@ import {
   type GeoPoint,
   type Spot,
   type TransitLegDetail,
+  type TransitSegment,
   type TransportMode,
 } from "./types";
 
@@ -57,28 +58,86 @@ export interface LegSummary {
   transitDetail?: TransitLegDetail;
 }
 
-export function formatTransitSummary(detail?: TransitLegDetail): string {
-  if (!detail) return "";
-  const service = detail.serviceName.trim();
-  const from = detail.fromStation.trim();
-  const to = detail.toStation.trim();
-  const dep = detail.departureTime?.trim();
-  const arr = detail.arrivalTime?.trim();
+export function getTransitSegments(detail?: TransitLegDetail): TransitSegment[] {
+  if (!detail) return [];
+  if (Array.isArray(detail.segments) && detail.segments.length > 0) {
+    return detail.segments;
+  }
+  const hasLegacy = Boolean(
+    detail.serviceName?.trim() ||
+      detail.fromStation?.trim() ||
+      detail.toStation?.trim() ||
+      detail.departureTime?.trim() ||
+      detail.arrivalTime?.trim() ||
+      detail.memo?.trim()
+  );
+  if (!hasLegacy) return [];
+  return [
+    {
+      id: "seg-1",
+      serviceName: detail.serviceName ?? "",
+      fromStation: detail.fromStation ?? "",
+      toStation: detail.toStation ?? "",
+      departureTime: detail.departureTime ?? "",
+      arrivalTime: detail.arrivalTime ?? "",
+      memo: detail.memo ?? "",
+    },
+  ];
+}
+
+export function formatSingleTransitSegment(seg: TransitSegment): string {
+  const service = seg.serviceName.trim();
+  const from = seg.fromStation.trim();
+  const to = seg.toStation.trim();
+  const dep = seg.departureTime?.trim();
+  const arr = seg.arrivalTime?.trim();
 
   const routePart =
     from && to ? `${from} → ${to}` : from ? `${from}発` : to ? `${to}着` : "";
-  const timePart = dep && arr ? `${dep}→${arr}` : dep ? `${dep}発` : arr ? `${arr}着` : "";
+  const timePart =
+    dep && arr ? `${dep}→${arr}` : dep ? `${dep}発` : arr ? `${arr}着` : "";
 
-  const segments: string[] = [];
-  if (service) segments.push(service);
+  const parts: string[] = [];
+  if (service) parts.push(service);
   if (routePart && timePart) {
-    segments.push(`（${routePart} · ${timePart}）`);
+    parts.push(`（${routePart} · ${timePart}）`);
   } else if (routePart) {
-    segments.push(`（${routePart}）`);
+    parts.push(`（${routePart}）`);
   } else if (timePart) {
-    segments.push(`（${timePart}）`);
+    parts.push(`（${timePart}）`);
   }
-  return segments.join(" ");
+  return parts.join(" ");
+}
+
+export function formatTransitLines(detail?: TransitLegDetail): string[] {
+  return getTransitSegments(detail)
+    .map(formatSingleTransitSegment)
+    .filter((s) => s.length > 0);
+}
+
+export function formatTransitSummary(detail?: TransitLegDetail): string {
+  const lines = formatTransitLines(detail);
+  if (lines.length === 0) return "";
+  if (lines.length === 1) return lines[0];
+  return lines.join(" 🔁 ");
+}
+
+export function formatTransitCompact(detail?: TransitLegDetail): string {
+  const segs = getTransitSegments(detail).filter(
+    (s) =>
+      s.serviceName.trim() ||
+      s.fromStation.trim() ||
+      s.toStation.trim()
+  );
+  if (segs.length === 0) return "";
+  if (segs.length === 1) return formatSingleTransitSegment(segs[0]);
+  const names = segs
+    .map((s) => s.serviceName.trim() || `${s.fromStation}→${s.toStation}`)
+    .filter(Boolean);
+  const firstFrom = segs[0].fromStation.trim();
+  const lastTo = segs[segs.length - 1].toStation.trim();
+  const span = firstFrom && lastTo ? `（${firstFrom}→${lastTo}）` : "";
+  return `${names.join(" → ")}${span} [乗換${segs.length - 1}回]`;
 }
 
 export type MarginStatus = "relaxed" | "balanced" | "packed";

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   computeDaySummary,
   estimateArterialDistanceKm,
+  formatTransitCompact,
+  formatTransitLines,
   formatTransitSummary,
   generateArterialDraftOrder,
   getPrivacyDisplaySpots,
@@ -116,5 +118,40 @@ describe("distance and route ordering (C -> A)", () => {
     expect(transitLeg?.transitDetail?.serviceName).toBe("特急 湘南4号");
     expect(transitLeg?.transitDetail?.fromStation).toBe("逗子駅");
     expect(transitLeg?.transitDetail?.toStation).toBe("藤沢駅");
+  });
+
+  it("supports multi-segment transit routes with transfers", () => {
+    const detail = {
+      serviceName: "のぞみ 15号",
+      fromStation: "東京駅",
+      toStation: "京都駅",
+      segments: [
+        {
+          id: "s1",
+          serviceName: "のぞみ 15号",
+          fromStation: "東京駅",
+          toStation: "京都駅",
+          departureTime: "09:00",
+          arrivalTime: "11:11",
+        },
+        {
+          id: "s2",
+          serviceName: "地下鉄烏丸線",
+          fromStation: "京都駅",
+          toStation: "四条駅",
+          departureTime: "11:20",
+          arrivalTime: "11:24",
+        },
+      ],
+    };
+
+    const lines = formatTransitLines(detail);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("のぞみ 15号");
+    expect(lines[1]).toContain("地下鉄烏丸線");
+    expect(formatTransitSummary(detail)).toContain("🔁");
+    expect(formatTransitCompact(detail)).toBe(
+      "のぞみ 15号 → 地下鉄烏丸線（東京駅→四条駅） [乗換1回]"
+    );
   });
 });

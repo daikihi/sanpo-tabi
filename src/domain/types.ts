@@ -102,19 +102,32 @@ export interface Spot {
 
 export type DayOrderMode = "auto_arterial" | "manual";
 
-export interface TransitLegDetail {
-  /** Train / express service name, e.g. "のぞみ 15号", "特急 踊り子3号" */
+export interface TransitSegment {
+  id: string;
+  /** Train / bus service name, e.g. "のぞみ 15号", "特急 踊り子3号", "地下鉄烏丸線" */
   serviceName: string;
-  /** Departure station / boarding point, e.g. "東京駅" */
+  /** Departure station / stop, e.g. "東京駅" */
   fromStation: string;
-  /** Arrival station / alighting point, e.g. "藤沢駅" */
+  /** Arrival station / stop, e.g. "京都駅" */
   toStation: string;
   /** Optional departure time memo, e.g. "09:00" (not used for speed calculation) */
   departureTime?: string;
-  /** Optional arrival time memo, e.g. "09:48" */
+  /** Optional arrival time memo, e.g. "11:11" */
   arrivalTime?: string;
-  /** Optional seat / transfer memo */
+  /** Optional platform / car / seat memo */
   memo?: string;
+}
+
+export interface TransitLegDetail {
+  /** Legacy single-segment fields kept for backward compatibility */
+  serviceName: string;
+  fromStation: string;
+  toStation: string;
+  departureTime?: string;
+  arrivalTime?: string;
+  memo?: string;
+  /** Ordered list of transit segments supporting 1 or more transfers */
+  segments?: TransitSegment[];
 }
 
 export interface DayPlan {
@@ -233,9 +246,20 @@ export interface ImportedProposal {
   vectorClock?: VectorClock;
 }
 
+export interface TripWorkspaceEntry {
+  id: string;
+  draft: TripSnapshot;
+  commits: TripCommit[];
+  vectorClock: VectorClock;
+  cardSettings: CardSettings;
+  importedProposal: ImportedProposal | null;
+}
+
 export interface SanpoTabiStore {
   schemaVersion: number;
   clientId: string;
+  activeTripId: string;
+  trips: TripWorkspaceEntry[];
   draft: TripSnapshot;
   commits: TripCommit[];
   vectorClock: VectorClock;

@@ -4,7 +4,11 @@ import maplibregl, {
   type Marker,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { computeDaySummary, formatTransitSummary } from "../domain/distance";
+import {
+  computeDaySummary,
+  formatTransitLines,
+  getTransitSegments,
+} from "../domain/distance";
 import {
   SPOT_CATEGORY_ICONS,
   TRANSPORT_META,
@@ -363,21 +367,36 @@ export class TabiMapController {
         for (const leg of summary.legs) {
           const midLng = (leg.from.location.lng + leg.to.location.lng) / 2;
           const midLat = (leg.from.location.lat + leg.to.location.lat) / 2;
+          const transitSegs =
+            leg.transport === "transit"
+              ? getTransitSegments(leg.transitDetail)
+              : [];
           const transitShort =
-            leg.transport === "transit" && leg.transitDetail?.serviceName
-              ? ` ${leg.transitDetail.serviceName}`
-              : "";
+            transitSegs.length === 1 && transitSegs[0].serviceName.trim()
+              ? ` ${transitSegs[0].serviceName.trim()}`
+              : transitSegs.length > 1
+                ? ` 乗換${transitSegs.length - 1}回`
+                : "";
           const pillText = `${TRANSPORT_META[leg.transport].icon}${transitShort} ${leg.arterialKm.toFixed(1)}km`;
           const pillEl = buildLegMidpointEl(leg.transport, pillText);
-          const transitFull =
+          const transitLines =
             leg.transport === "transit"
-              ? formatTransitSummary(leg.transitDetail)
+              ? formatTransitLines(leg.transitDetail)
+              : [];
+          const transitHtml =
+            transitLines.length > 0
+              ? `<div class="tabi-map-popup__transit">${transitLines
+                  .map(
+                    (line, idx) =>
+                      `<div>${transitLines.length > 1 ? `${idx + 1}. ` : ""}${escapeHtml(line)}</div>`
+                  )
+                  .join("")}</div>`
               : "";
           const popupHtml = `
             <div class="tabi-map-popup">
               <strong>${escapeHtml(leg.from.name)} → ${escapeHtml(leg.to.name)}</strong>
               <div>${TRANSPORT_META[leg.transport].icon} ${TRANSPORT_META[leg.transport].label} · 約 ${leg.arterialKm.toFixed(1)}km</div>
-              ${transitFull ? `<p>${escapeHtml(transitFull)}</p>` : ""}
+              ${transitHtml}
             </div>
           `;
           const lm = new maplibregl.Marker({ element: pillEl })

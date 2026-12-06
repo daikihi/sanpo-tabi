@@ -1,10 +1,12 @@
 import { createInitialStore } from "../domain/sampleTrips";
+import { syncActiveTripIntoList } from "../domain/tripFactory";
 import { mergeVectorClocks, refreshSnapshotTraveledRoute } from "../domain/versioning";
 import type {
   ExportedTripBundle,
   ImportedProposal,
   SanpoTabiStore,
   TripSnapshot,
+  TripWorkspaceEntry,
 } from "../domain/types";
 
 const STORAGE_KEY = "sanpo-tabi.store.v1";
@@ -45,18 +47,48 @@ function migrateStore(raw: unknown, clientId: string): SanpoTabiStore {
     return fallback;
   }
 
-  return {
-    schemaVersion: 1,
-    clientId: obj.clientId || clientId,
-    draft: refreshSnapshotTraveledRoute(obj.draft),
-    commits: Array.isArray(obj.commits) ? obj.commits : fallback.commits,
-    vectorClock: obj.vectorClock ?? fallback.vectorClock,
-    cardSettings: {
-      ...fallback.cardSettings,
-      ...(obj.cardSettings ?? {}),
-    },
-    importedProposal: obj.importedProposal ?? null,
+  const draft = refreshSnapshotTraveledRoute(obj.draft);
+  const commits = Array.isArray(obj.commits) ? obj.commits : fallback.commits;
+  const vectorClock = obj.vectorClock ?? fallback.vectorClock;
+  const cardSettings = {
+    ...fallback.cardSettings,
+    ...(obj.cardSettings ?? {}),
   };
+  const importedProposal = obj.importedProposal ?? null;
+  const activeTripId = obj.activeTripId || fallback.activeTripId;
+
+  const migratedTrips: TripWorkspaceEntry[] =
+    Array.isArray(obj.trips) && obj.trips.length > 0
+      ? obj.trips.map((t) => ({
+          ...t,
+          draft: refreshSnapshotTraveledRoute(t.draft),
+          cardSettings: {
+            ...fallback.cardSettings,
+            ...(t.cardSettings ?? {}),
+          },
+        }))
+      : [
+          {
+            id: activeTripId,
+            draft,
+            commits,
+            vectorClock,
+            cardSettings,
+            importedProposal,
+          },
+        ];
+
+  return syncActiveTripIntoList({
+    schemaVersion: 2,
+    clientId: obj.clientId || clientId,
+    activeTripId,
+    trips: migratedTrips,
+    draft,
+    commits,
+    vectorClock,
+    cardSettings,
+    importedProposal,
+  });
 }
 
 export function loadStore(): SanpoTabiStore {
@@ -76,7 +108,8 @@ export function loadStore(): SanpoTabiStore {
 
 export function saveStore(store: SanpoTabiStore): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    const synced = syncActiveTripIntoList(store);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
   } catch {
     // Ignore quota errors in private mode
   }

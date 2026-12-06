@@ -206,12 +206,32 @@ export function createSampleActualDraft(): TripSnapshot {
     },
     legTransitDetails: {
       "d2-museum->d2-goal": {
-        serviceName: "特急 踊り子10号",
-        fromStation: "逗子駅",
-        toStation: "東京駅",
-        departureTime: "17:08",
-        arrivalTime: "18:02",
-        memo: "帰路はそのまま特急で東京まで（予定より1本遅らせた）",
+        serviceName: "京急バス 逗12系統",
+        fromStation: "一色海岸",
+        toStation: "逗子駅",
+        departureTime: "16:40",
+        arrivalTime: "16:56",
+        memo: "海沿いバスで逗子駅へ",
+        segments: [
+          {
+            id: "seg-sample-1",
+            serviceName: "京急バス 逗12系統",
+            fromStation: "一色海岸",
+            toStation: "逗子駅",
+            departureTime: "16:40",
+            arrivalTime: "16:56",
+            memo: "海沿いバスで逗子駅へ",
+          },
+          {
+            id: "seg-sample-2",
+            serviceName: "特急 踊り子10号",
+            fromStation: "逗子駅",
+            toStation: "東京駅",
+            departureTime: "17:08",
+            arrivalTime: "18:02",
+            memo: "指定席で帰路の余韻（予定より1本遅らせた）",
+          },
+        ],
       },
     },
     spots: [
@@ -247,28 +267,43 @@ export function createInitialStore(clientId: string): SanpoTabiStore {
     manualDriftBadges: [],
   };
 
+  const sampleTripId = "sample-shonan-2days";
+  const initialCardSettings = {
+    themeId: "linen" as const,
+    fontId: "rounded" as const,
+    aspectRatio: "4:5" as const,
+    onePageMax: 6,
+    targetVersion: "prepare",
+    showVersionBadge: true,
+    showDriftBadges: true,
+  };
+  const initialClock = {
+    [clientId]: {
+      counter: 1,
+      timestamp: SAMPLE_DATE_V1,
+      blockHash: hashSnapshot(v1Snapshot),
+      block: v1Snapshot,
+    },
+  };
+
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     clientId,
+    activeTripId: sampleTripId,
+    trips: [
+      {
+        id: sampleTripId,
+        draft: v2Draft,
+        commits: [v1Commit],
+        vectorClock: initialClock,
+        cardSettings: initialCardSettings,
+        importedProposal: null,
+      },
+    ],
     draft: v2Draft,
     commits: [v1Commit],
-    vectorClock: {
-      [clientId]: {
-        counter: 1,
-        timestamp: SAMPLE_DATE_V1,
-        blockHash: hashSnapshot(v1Snapshot),
-        block: v1Snapshot,
-      },
-    },
-    cardSettings: {
-      themeId: "linen",
-      fontId: "rounded",
-      aspectRatio: "4:5",
-      onePageMax: 6,
-      targetVersion: "prepare",
-      showVersionBadge: true,
-      showDriftBadges: true,
-    },
+    vectorClock: initialClock,
+    cardSettings: initialCardSettings,
     importedProposal: null,
   };
 }

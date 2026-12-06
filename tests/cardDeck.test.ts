@@ -88,4 +88,30 @@ describe("trip card deck hybrid pagination (n + 1 & m > one_page_max split)", ()
     expect(caption).toContain("特急 湘南4号");
     expect(caption).toContain("逗子駅 → 藤沢駅");
   });
+
+  it("renders multi-transfer summary on day slide and numbered transfer lines in caption", () => {
+    const actual = createSampleActualDraft(); // Day 2 has 1 transfer (京急バス → 特急 踊り子10号)
+    const slides = buildCardDeck({
+      snapshot: actual,
+      versionTag: "v2",
+      onePageMax: 6,
+    });
+    const day2Slide = slides[2];
+    expect(day2Slide.kind).toBe("day");
+    if (day2Slide.kind === "day") {
+      const legLabels = day2Slide.spots
+        .map((s) => s.nextLegLabel ?? "")
+        .join(" ");
+      expect(legLabels).toContain("乗換1回");
+      expect(legLabels).toContain("京急バス 逗12系統 → 特急 踊り子10号");
+    }
+    const caption = buildShareCaption({
+      snapshot: actual,
+      versionTag: "v2",
+      slides,
+    });
+    expect(caption).toContain("乗換1回");
+    expect(caption).toContain("1. 京急バス 逗12系統");
+    expect(caption).toContain("2. 特急 踊り子10号");
+  });
 });

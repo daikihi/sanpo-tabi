@@ -1,6 +1,7 @@
 import {
   computeDaySummary,
-  formatTransitSummary,
+  formatTransitCompact,
+  formatTransitLines,
   getPrivacyDisplaySpots,
   resolveLegTransport,
 } from "./distance";
@@ -138,7 +139,7 @@ export function buildCardDeck(params: {
               ).transport;
           const km = leg ? leg.arterialKm : 0;
           const transitText =
-            mode === "transit" ? formatTransitSummary(leg?.transitDetail) : "";
+            mode === "transit" ? formatTransitCompact(leg?.transitDetail) : "";
           nextLegLabel = transitText
             ? `${TRANSPORT_META[mode].icon} ${transitText} · 約${km.toFixed(1)}km`
             : `${TRANSPORT_META[mode].icon} ${TRANSPORT_META[mode].shortLabel} · 約${km.toFixed(1)}km`;
@@ -224,10 +225,18 @@ export function buildShareCaption(params: {
       `■ ${day.title}（目安 ${summary.totalArterialKm.toFixed(1)}km / ${visible.length}箇所）`
     );
     lines.push(`  ${visible.map((s) => s.name).join(" → ")}`);
-    const transitLegs = summary.legs
-      .filter((l) => l.transport === "transit" && formatTransitSummary(l.transitDetail))
-      .map((l) => `  🚃 ${formatTransitSummary(l.transitDetail)}`);
-    lines.push(...transitLegs);
+    for (const leg of summary.legs) {
+      if (leg.transport !== "transit") continue;
+      const tLines = formatTransitLines(leg.transitDetail);
+      if (tLines.length === 1) {
+        lines.push(`  🚃 ${tLines[0]}`);
+      } else if (tLines.length > 1) {
+        lines.push(`  🚃 乗換${tLines.length - 1}回:`);
+        tLines.forEach((tl, idx) => {
+          lines.push(`    ${idx + 1}. ${tl}`);
+        });
+      }
+    }
   }
 
   if (driftBadges.length > 0) {

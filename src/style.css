@@ -1700,3 +1700,207 @@ dialog::backdrop {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* Trip Switcher Bar & New Trip Dialog & Place Search */
+.trip-switcher-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tint);
+  border: 1px solid var(--border-soft);
+}
+
+.trip-switcher-bar__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trip-switcher-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.safe-keep-banner {
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-soft);
+  border: 1px solid #bfd7cb;
+  font-size: 0.85rem;
+  color: #26473b;
+}
+
+.safe-keep-banner p {
+  margin: 3px 0 0;
+}
+
+.trip-switcher-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 240px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.trip-switcher-field select {
+  flex: 1;
+  min-height: 38px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.native-dialog--wide {
+  width: min(620px, calc(100vw - 28px));
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+}
+
+.new-trip-area-box,
+.place-search-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+}
+
+.field-label-like {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.area-preset-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.suggestion-chip.is-selected {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.place-search-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.place-result-btn {
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.place-result-btn:hover {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+}
+
+.place-result-btn strong {
+  font-size: 0.88rem;
+}
+
+.place-result-btn small {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+/* Multi-transfer transit segment cards */
+.transit-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.transit-summary-line {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #2c5b55;
+  background: #ffffff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #d2e4e0;
+}
+
+.transit-segment-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transfer-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #3d52a0;
+}
+
+.transfer-divider::before,
+.transfer-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1.5px dashed #9fb0db;
+}
+
+.transit-segment-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #d4e3e0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transit-segment-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.transit-segment-card__top .suggestion-chips {
+  margin-top: 0;
+  flex: 1;
+}
+
+.tabi-map-popup__transit {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #e6e0d6;
+  font-size: 0.8rem;
+  color: #2d4375;
+}

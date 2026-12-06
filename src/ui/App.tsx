@@ -1,15 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { computeTripTotalKm } from "../domain/compare";
 import {
+  addAndActivateTrip,
+  deleteTripFromStore,
+  switchActiveTrip,
+  syncActiveTripIntoList,
+} from "../domain/tripFactory";
+import {
   commitPrepareDraft,
   isDraftDirty,
   refreshSnapshotTraveledRoute,
 } from "../domain/versioning";
 import { loadStore, resetStore, saveStore } from "../storage/localStore";
-import type { SanpoTabiStore, Spot, TripSnapshot } from "../domain/types";
+import type {
+  SanpoTabiStore,
+  Spot,
+  TripSnapshot,
+  TripWorkspaceEntry,
+} from "../domain/types";
 import { CardTab } from "./CardTab";
 import { CompareTab } from "./CompareTab";
 import { MapTab } from "./MapTab";
+import { NewTripDialog } from "./NewTripDialog";
 import { TimelineTab } from "./TimelineTab";
 
 type ActiveTab = "timeline" | "map" | "compare" | "card";
@@ -34,6 +46,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("timeline");
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(1);
   const [mapFocus, setMapFocus] = useState<MapFocusRequest | null>(null);
+  const [newTripOpen, setNewTripOpen] = useState(false);
   const [notice, setNotice] = useState<string>("");
   const [quickCommitNote, setQuickCommitNote] = useState("");
 
@@ -117,9 +130,36 @@ export function App() {
     setActiveTab("map");
   };
 
+  const handleCreateNewTrip = (entry: TripWorkspaceEntry) => {
+    setStore((prev) => addAndActivateTrip(prev, entry));
+    setSelectedDayIndex(1);
+    setActiveTab("timeline");
+    notify(
+      `新しい旅「${entry.draft.title}」を作成しました。スポット追加や地図クリックで立ち寄り先を増やせます！`
+    );
+  };
+
+  const handleSwitchTrip = (tripId: string) => {
+    setStore((prev) => switchActiveTrip(prev, tripId));
+    setSelectedDayIndex(1);
+    const target = store.trips.find((t) => t.id === tripId);
+    if (target) {
+      notify(`旅「${target.draft.title}」に切り替えました。`);
+    }
+  };
+
+  const handleDeleteCurrentTrip = () => {
+    if (store.trips.length <= 1) return;
+    const removedTitle = store.draft.title;
+    setStore((prev) => deleteTripFromStore(prev, prev.activeTripId));
+    setSelectedDayIndex(1);
+    notify(`旅「${removedTitle}」を削除しました。`);
+  };
+
+  const syncedTrips = syncActiveTripIntoList(store).trips;
   const dirty = isDraftDirty(store);
   const latestVersionTag =
-    store.commits[store.commits.length - 1]?.tag ?? "未コミット";
+    store.commits[store.commits.length - 1]?.tag ?? "まだなし";
   const nextVersionNumber = store.commits.length + 1;
   const totalKm = computeTripTotalKm(store.draft);
 
@@ -141,6 +181,13 @@ export function App() {
           <div className="header-actions">
             <button
               type="button"
+              className="btn btn--secondary"
+              onClick={() => setNewTripOpen(true)}
+            >
+              ＋ 新しい旅をつくる
+            </button>
+            <button
+              type="button"
               className="btn btn--primary"
               onClick={openCommitDialog}
             >
@@ -151,9 +198,48 @@ export function App() {
               className="btn btn--ghost"
               onClick={() => resetDialogRef.current?.showModal()}
             >
-              初期化
+              サンプル初期化
             </button>
           </div>
+        </div>
+
+        {/* Trip Switcher Bar */}
+        <div className="trip-switcher-bar">
+          <div className="trip-switcher-bar__row">
+            <label
+              className="trip-switcher-field"
+              htmlFor="trip-switcher-select"
+            >
+              <span>旅を切り替え（全{syncedTrips.length}件）</span>
+              <select
+                id="trip-switcher-select"
+                value={store.activeTripId}
+                onChange={(e) => handleSwitchTrip(e.target.value)}
+              >
+                {syncedTrips.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.draft.title}（{t.draft.days.length}日間
+                    {t.commits.length > 0
+                      ? ` · v${t.commits[t.commits.length - 1].version}保存済`
+                      : " · 新規下書き"}
+                    ）
+                  </option>
+                ))}
+              </select>
+            </label>
+            {syncedTrips.length > 1 && (
+              <button
+                type="button"
+                className="btn-icon-danger"
+                onClick={handleDeleteCurrentTrip}
+              >
+                この旅を削除
+              </button>
+            )}
+          </div>
+          <p className="trip-switcher-note">
+            🔒「＋ 新しい旅をつくる」を押しても、いま開いている旅は消えずにそのまま残ります（ここからいつでも切り替えできます）。
+          </p>
         </div>
 
         <div className="header-status-strip">
@@ -239,6 +325,14 @@ export function App() {
           車利用時の実道路確認はカーナビソフト等をご利用ください。
         </p>
       </footer>
+
+      {/* Native Modal Dialog: Create a Brand New Trip */}
+      <NewTripDialog
+        open={newTripOpen}
+        currentTripTitle={store.draft.title}
+        onClose={() => setNewTripOpen(false)}
+        onCreateTrip={handleCreateNewTrip}
+      />
 
       {/* Native Modal Dialog: Save as new version vN */}
       <dialog

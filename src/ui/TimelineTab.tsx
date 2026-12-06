@@ -4,10 +4,15 @@ import {
   formatTransitSummary,
   generateArterialDraftOrder,
   getPrivacyDisplaySpots,
+  getTransitSegments,
   legKey,
   reorderMiddleSpot,
   swapRouteEndpoint,
 } from "../domain/distance";
+import {
+  searchPlaceByName,
+  type PlaceSearchResult,
+} from "../domain/geocoding";
 import { TabiMapController } from "../map/mapView";
 import {
   SPOT_CATEGORY_ICONS,
@@ -17,6 +22,7 @@ import {
   type Spot,
   type SpotCategory,
   type TransitLegDetail,
+  type TransitSegment,
   type TransportMode,
   type TripSnapshot,
 } from "../domain/types";
@@ -81,7 +87,7 @@ export function TimelineTab({
   const inlineMapContainerRef = useRef<HTMLDivElement | null>(null);
   const inlineMapCardRef = useRef<HTMLDivElement | null>(null);
   const inlineMapCtrlRef = useRef<TabiMapController | null>(null);
-  const prevDayIndexRef = useRef<number>(selectedDayIndex);
+  const prevDayKeyRef = useRef<string>("");
 
   // Add spot form state
   const [newName, setNewName] = useState("");
@@ -90,6 +96,10 @@ export function TimelineTab({
   const [newMemo, setNewMemo] = useState("");
   const [newLat, setNewLat] = useState("35.3085");
   const [newLng, setNewLng] = useState("139.5320");
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeSearching, setPlaceSearching] = useState(false);
+  const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
+  const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
 
   const activeDay: DayPlan =
     draft.days.find((d) => d.dayIndex === selectedDayIndex) ?? draft.days[0];
@@ -125,20 +135,26 @@ export function TimelineTab({
   }, [showInlineMap]);
 
   useEffect(() => {
-    const dayChanged = prevDayIndexRef.current !== activeDay.dayIndex;
-    prevDayIndexRef.current = activeDay.dayIndex;
-    if (dayChanged) {
+    const dayKey = `${activeDay.dayIndex}:${activeDay.spots[0]?.id ?? ""}`;
+    const viewChanged = prevDayKeyRef.current !== dayKey;
+    prevDayKeyRef.current = dayKey;
+    if (viewChanged) {
       setFocusedLegLabel(null);
       inlineMapCtrlRef.current?.clearHighlight();
+      const anchor = activeDay.spots[0]?.location;
+      if (anchor) {
+        setNewLat((anchor.lat + 0.005).toFixed(4));
+        setNewLng((anchor.lng + 0.005).toFixed(4));
+      }
     }
     inlineMapCtrlRef.current?.update(
       draft.days,
       draft.prepare.baseTransport,
       activeDay.dayIndex,
       true,
-      dayChanged
+      viewChanged
     );
-  }, [draft.days, draft.prepare.baseTransport, activeDay.dayIndex]);
+  }, [draft.days, draft.prepare.baseTransport, activeDay.dayIndex, activeDay.spots]);
 
   const handleFocusSpotOnInlineMap = (spot: Spot) => {
     if (!showInlineMap) {
@@ -288,14 +304,32 @@ export function TimelineTab({
     });
   };
 
-  const handleUpdateTransitDetail = (
+  const updateTransitSegments = (
     fromId: string,
     toId: string,
-    patch: Partial<TransitLegDetail>
+    updater: (segments: TransitSegment[]) => TransitSegment[]
   ) => {
     const key = legKey(fromId, toId);
     updateActiveDay((d) => {
-      const current: TransitLegDetail = d.legTransitDetails?.[key] ?? {
+      const existing = d.legTransitDetails?.[key];
+      const baseSegments = getTransitSegments(existing);
+      const initialList: TransitSegment[] =
+        baseSegments.length > 0
+          ? baseSegments
+          : [
+              {
+                id: "seg-1",
+                serviceName: "",
+                fromStation: "",
+                toStation: "",
+                departureTime: "",
+                arrivalTime: "",
+                memo: "",
+              },
+            ];
+      const nextSegments = updater(initialList);
+      const first = nextSegments[0] ?? {
+        id: "seg-1",
         serviceName: "",
         fromStation: "",
         toStation: "",
@@ -303,13 +337,63 @@ export function TimelineTab({
         arrivalTime: "",
         memo: "",
       };
+      const nextDetail: TransitLegDetail = {
+        serviceName: first.serviceName,
+        fromStation: first.fromStation,
+        toStation: first.toStation,
+        departureTime: first.departureTime,
+        arrivalTime: first.arrivalTime,
+        memo: first.memo,
+        segments: nextSegments,
+      };
       return {
         ...d,
         legTransitDetails: {
           ...(d.legTransitDetails ?? {}),
-          [key]: { ...current, ...patch },
+          [key]: nextDetail,
         },
       };
+    });
+  };
+
+  const handleUpdateTransitSegment = (
+    fromId: string,
+    toId: string,
+    segmentId: string,
+    patch: Partial<TransitSegment>
+  ) => {
+    updateTransitSegments(fromId, toId, (segs) =>
+      segs.map((s) => (s.id === segmentId ? { ...s, ...patch } : s))
+    );
+  };
+
+  const handleAddTransferSegment = (fromId: string, toId: string) => {
+    updateTransitSegments(fromId, toId, (segs) => {
+      const prevLast = segs[segs.length - 1];
+      return [
+        ...segs,
+        {
+          id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          serviceName: "",
+          fromStation: prevLast?.toStation ?? "",
+          toStation: "",
+          departureTime: "",
+          arrivalTime: "",
+          memo: "",
+        },
+      ];
+    });
+    onNotify("乗換区間を追加しました（前の降車駅を引き継いでいます）。");
+  };
+
+  const handleRemoveTransferSegment = (
+    fromId: string,
+    toId: string,
+    segmentId: string
+  ) => {
+    updateTransitSegments(fromId, toId, (segs) => {
+      if (segs.length <= 1) return segs;
+      return segs.filter((s) => s.id !== segmentId);
     });
   };
 
@@ -378,9 +462,40 @@ export function TimelineTab({
 
     setNewName("");
     setNewMemo("");
+    setPlaceQuery("");
+    setPlaceResults([]);
     onNotify(
       `「${trimmed}」を Day ${activeDay.dayIndex}（終点の手前）に追加しました。`
     );
+  };
+
+  const handleSearchPlaceForSpot = async () => {
+    if (!placeQuery.trim()) return;
+    setPlaceSearching(true);
+    setPlaceSearchError(null);
+    const anchor = activeDay.spots[0]?.location;
+    const res = await searchPlaceByName(placeQuery, anchor);
+    setPlaceSearching(false);
+    if (!res.ok) {
+      setPlaceSearchError(res.error);
+      setPlaceResults([]);
+      return;
+    }
+    setPlaceResults(res.results);
+    if (res.results.length === 0) {
+      setPlaceSearchError(
+        "候補が見つかりませんでした。駅名や施設名を少し変えて試すか、地図クリックで追加できます。"
+      );
+    }
+  };
+
+  const handleApplyPlaceResult = (item: PlaceSearchResult) => {
+    setNewName(item.name);
+    setNewLat(String(item.location.lat));
+    setNewLng(String(item.location.lng));
+    setPlaceResults([]);
+    setPlaceSearchError(null);
+    onNotify(`「${item.name}」の位置をフォームにセットしました。`);
   };
 
   const handleAddDay = () => {
@@ -1108,161 +1223,268 @@ export function TimelineTab({
                         </label>
                       </div>
 
-                      {nextLeg.transport === "transit" && (
-                        <div className="transit-detail-box">
-                          <div className="transit-detail-box__head">
-                            <strong>
-                              🚃 電車・列車ルート詳細
-                              {formatTransitSummary(nextLeg.transitDetail)
-                                ? `：${formatTransitSummary(nextLeg.transitDetail)}`
-                                : "（特急・のぞみ・乗降駅をメモ）"}
-                            </strong>
-                            <div
-                              className="suggestion-chips"
-                              aria-label="列車名の入力テンプレート"
-                            >
-                              {[
-                                "のぞみ 号",
-                                "ひかり 号",
-                                "特急 踊り子 号",
-                                "特急 あずさ 号",
-                                "普通・快速",
-                              ].map((preset) => (
+                      {nextLeg.transport === "transit" && (() => {
+                        const rawSegs = getTransitSegments(nextLeg.transitDetail);
+                        const segments: TransitSegment[] =
+                          rawSegs.length > 0
+                            ? rawSegs
+                            : [
+                                {
+                                  id: "seg-1",
+                                  serviceName: "",
+                                  fromStation: "",
+                                  toStation: "",
+                                  departureTime: "",
+                                  arrivalTime: "",
+                                  memo: "",
+                                },
+                              ];
+                        const transferCount = Math.max(0, segments.length - 1);
+                        return (
+                          <div className="transit-detail-box">
+                            <div className="transit-detail-box__head">
+                              <div className="transit-head-row">
+                                <strong>
+                                  🚃 電車・バスルート詳細
+                                  {transferCount > 0 && (
+                                    <span
+                                      className="pill pill--auto"
+                                      style={{ marginLeft: 8 }}
+                                    >
+                                      乗換 {transferCount}回
+                                    </span>
+                                  )}
+                                </strong>
                                 <button
-                                  key={preset}
                                   type="button"
-                                  className="suggestion-chip"
+                                  className="btn-mini btn-mini--accent"
                                   onClick={() =>
-                                    handleUpdateTransitDetail(
+                                    handleAddTransferSegment(
                                       nextLeg.from.id,
-                                      nextLeg.to.id,
-                                      { serviceName: preset }
+                                      nextLeg.to.id
                                     )
                                   }
                                 >
-                                  {preset}
+                                  ＋ 乗換を追加
                                 </button>
-                              ))}
+                              </div>
+                              {formatTransitSummary(nextLeg.transitDetail) && (
+                                <div className="transit-summary-line">
+                                  {formatTransitSummary(nextLeg.transitDetail)}
+                                </div>
+                              )}
                             </div>
-                          </div>
 
-                          <div className="transit-grid">
-                            <div className="field">
-                              <label htmlFor={`transit-svc-${nextLeg.key}`}>
-                                列車名・便名
-                              </label>
-                              <input
-                                id={`transit-svc-${nextLeg.key}`}
-                                type="text"
-                                placeholder="例: のぞみ 15号 / 特急 踊り子3号"
-                                value={nextLeg.transitDetail?.serviceName ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { serviceName: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="field">
-                              <label htmlFor={`transit-from-${nextLeg.key}`}>
-                                どこから（乗車駅）
-                              </label>
-                              <input
-                                id={`transit-from-${nextLeg.key}`}
-                                type="text"
-                                placeholder={`例: ${nextLeg.from.name}`}
-                                value={nextLeg.transitDetail?.fromStation ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { fromStation: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="field">
-                              <label htmlFor={`transit-to-${nextLeg.key}`}>
-                                どこへ（降車駅）
-                              </label>
-                              <input
-                                id={`transit-to-${nextLeg.key}`}
-                                type="text"
-                                placeholder={`例: ${nextLeg.to.name}`}
-                                value={nextLeg.transitDetail?.toStation ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { toStation: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
-                          </div>
+                            {segments.map((seg, segIdx) => (
+                              <div key={seg.id} className="transit-segment-wrap">
+                                {segIdx > 0 && (
+                                  <div className="transfer-divider">
+                                    <span>
+                                      🔁 乗換 {segIdx}
+                                      {seg.fromStation
+                                        ? `（${seg.fromStation}）`
+                                        : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="transit-segment-card">
+                                  <div className="transit-segment-card__top">
+                                    <span className="spot-badge">
+                                      乗車 {segIdx + 1}
+                                    </span>
+                                    <div
+                                      className="suggestion-chips"
+                                      aria-label="列車・路線の入力テンプレート"
+                                    >
+                                      {[
+                                        "のぞみ 号",
+                                        "特急 号",
+                                        "JR普通・快速",
+                                        "私鉄・地下鉄",
+                                        "路線バス",
+                                      ].map((preset) => (
+                                        <button
+                                          key={preset}
+                                          type="button"
+                                          className="suggestion-chip"
+                                          onClick={() =>
+                                            handleUpdateTransitSegment(
+                                              nextLeg.from.id,
+                                              nextLeg.to.id,
+                                              seg.id,
+                                              { serviceName: preset }
+                                            )
+                                          }
+                                        >
+                                          {preset}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    {segments.length > 1 && (
+                                      <button
+                                        type="button"
+                                        className="btn-icon-danger"
+                                        aria-label={`乗車 ${segIdx + 1} を削除`}
+                                        onClick={() =>
+                                          handleRemoveTransferSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id
+                                          )
+                                        }
+                                      >
+                                        削除
+                                      </button>
+                                    )}
+                                  </div>
 
-                          <div className="transit-grid-sub">
-                            <div className="field">
-                              <label htmlFor={`transit-dep-${nextLeg.key}`}>
-                                出発時刻（任意）
-                              </label>
-                              <input
-                                id={`transit-dep-${nextLeg.key}`}
-                                type="text"
-                                inputMode="numeric"
-                                placeholder="09:00"
-                                value={nextLeg.transitDetail?.departureTime ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { departureTime: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="field">
-                              <label htmlFor={`transit-arr-${nextLeg.key}`}>
-                                到着時刻（任意）
-                              </label>
-                              <input
-                                id={`transit-arr-${nextLeg.key}`}
-                                type="text"
-                                inputMode="numeric"
-                                placeholder="09:48"
-                                value={nextLeg.transitDetail?.arrivalTime ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { arrivalTime: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="field">
-                              <label htmlFor={`transit-memo-${nextLeg.key}`}>
-                                座席・乗り換えメモ（任意）
-                              </label>
-                              <input
-                                id={`transit-memo-${nextLeg.key}`}
-                                type="text"
-                                placeholder="例: 指定席 5号車・窓側"
-                                value={nextLeg.transitDetail?.memo ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateTransitDetail(
-                                    nextLeg.from.id,
-                                    nextLeg.to.id,
-                                    { memo: e.target.value }
-                                  )
-                                }
-                              />
-                            </div>
+                                  <div className="transit-grid">
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-svc-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        列車名・路線名
+                                      </label>
+                                      <input
+                                        id={`transit-svc-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        placeholder="例: のぞみ 15号 / 地下鉄烏丸線"
+                                        value={seg.serviceName}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { serviceName: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-from-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        どこから（乗車駅）
+                                      </label>
+                                      <input
+                                        id={`transit-from-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        placeholder={
+                                          segIdx === 0
+                                            ? `例: ${nextLeg.from.name}`
+                                            : "乗換駅名"
+                                        }
+                                        value={seg.fromStation}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { fromStation: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-to-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        どこへ（降車駅）
+                                      </label>
+                                      <input
+                                        id={`transit-to-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        placeholder={
+                                          segIdx === segments.length - 1
+                                            ? `例: ${nextLeg.to.name}`
+                                            : "次の乗換駅名"
+                                        }
+                                        value={seg.toStation}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { toStation: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="transit-grid-sub">
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-dep-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        出発時刻（任意）
+                                      </label>
+                                      <input
+                                        id={`transit-dep-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        inputMode="numeric"
+                                        placeholder="09:00"
+                                        value={seg.departureTime ?? ""}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { departureTime: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-arr-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        到着時刻（任意）
+                                      </label>
+                                      <input
+                                        id={`transit-arr-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        inputMode="numeric"
+                                        placeholder="09:48"
+                                        value={seg.arrivalTime ?? ""}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { arrivalTime: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                    <div className="field">
+                                      <label
+                                        htmlFor={`transit-memo-${nextLeg.key}-${seg.id}`}
+                                      >
+                                        ホーム・号車・乗換メモ（任意）
+                                      </label>
+                                      <input
+                                        id={`transit-memo-${nextLeg.key}-${seg.id}`}
+                                        type="text"
+                                        placeholder="例: 14番線 / 5号車 窓側"
+                                        value={seg.memo ?? ""}
+                                        onChange={(e) =>
+                                          handleUpdateTransitSegment(
+                                            nextLeg.from.id,
+                                            nextLeg.to.id,
+                                            seg.id,
+                                            { memo: e.target.value }
+                                          )
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -1280,6 +1502,55 @@ export function TimelineTab({
           <h3 id="add-spot-heading">
             Day {activeDay.dayIndex} に立ち寄りスポットを追加
           </h3>
+
+          <div className="place-search-box">
+            <label htmlFor="spot-place-search" className="field-label-like">
+              🔍 場所名・駅名で検索して位置を自動セット（OpenStreetMap）
+            </label>
+            <div className="inline-add-form" style={{ marginTop: 4 }}>
+              <input
+                id="spot-place-search"
+                type="text"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void handleSearchPlaceForSpot();
+                  }
+                }}
+                placeholder="例: 清水寺、鴨川デルタ、鎌倉小町通り、金沢21世紀美術館"
+              />
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={placeSearching}
+                onClick={() => void handleSearchPlaceForSpot()}
+              >
+                {placeSearching ? "検索中..." : "場所を検索"}
+              </button>
+            </div>
+            {placeSearchError && (
+              <p className="hint-text">{placeSearchError}</p>
+            )}
+            {placeResults.length > 0 && (
+              <ul className="place-search-results" role="list">
+                {placeResults.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="place-result-btn"
+                      onClick={() => handleApplyPlaceResult(item)}
+                    >
+                      <strong>{item.name}</strong>
+                      <small>{item.displayName}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <div className="form-grid-3">
             <div className="field">
               <label htmlFor="new-spot-name">スポット名 *</label>
